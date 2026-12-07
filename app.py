@@ -8,6 +8,7 @@
     SUPABASE_KEY  = "service_role 金鑰"
     TEAM_PASSWORD = "科內密碼"
     TEAM_LEAVE_KEY = "跟龍蝦 Render 環境變數同一組"（選填，填了才會推 LINE 通知）
+    TEAM_ADMIN_PASSWORD = "阿堡特准碼"（選填，填了表單才會出現特准欄，可超過每日人數上限）
 """
 import calendar
 import datetime as dt
@@ -22,7 +23,8 @@ import streamlit as st
 MEMBERS = ["美芳", "語萱", "萱英", "Brian", "信佐", "Jack", "Melody", "阿堡"]  # 科內成員（要加人就加在這裡）
 PERIODS = ["全天", "上午", "下午", "其他"]
 KINDS = ["休假", "外訓", "公出", "新人訓", "教育訓練", "客說會", "國定假日", "其他"]
-WARN_LIMIT = 3  # 同一天「全天不在」達幾人就跳提醒
+WARN_LIMIT = 3  # 同一天「全天不在」達幾人就跳提醒（特准超額時用）
+MAX_FULL_OUT = 2  # 同一天「全天不在」（休假、公出、外訓…任何全天事件）最多幾人
 
 KIND_COLOR = {  # 每種類型的顏色（淺色底＋深色字）
     "休假": ("#FDE8E8", "#B42318"),
@@ -204,6 +206,10 @@ with tab_add:
         period = b1.radio("時段", PERIODS, horizontal=True)
         kind = b2.selectbox("類型", KINDS)
         note = st.text_input("備註（選填）", placeholder="例如：世貿教室新人訓、南桃園分行教育訓練")
+        st.caption(f"📌 同一天最多 {MAX_FULL_OUT} 位全天不在（含全天休假、公出、外訓等），如有特殊狀況請私阿堡。")
+        override = ""
+        if st.secrets.get("TEAM_ADMIN_PASSWORD", ""):
+            override = st.text_input("阿堡特准碼（一般不用填）", type="password")
         sent = st.form_submit_button("送出登記", type="primary", use_container_width=True)
 
     if sent:
@@ -213,12 +219,33 @@ with tab_add:
             start = end = dates
         days = [start + dt.timedelta(n) for n in range((end - start).days + 1)]
         days = [d for d in days if d.weekday() < 5]
+        holidays = set(df[df.kind == "國定假日"].leave_date)
+        skipped_hol = [d for d in days if d in holidays and kind != "國定假日"]
+        days = [d for d in days if d not in skipped_hol]
         exist = df[(df.person == person) & (df.period == period)]
         dup = [d for d in days if d in set(exist.leave_date)]
         days = [d for d in days if d not in dup]
 
         msgs = []
-        if not days:
+        # 人數上限：一天最多 MAX_FULL_OUT 位全天不在（阿堡特准碼可放行）
+        approved = bool(override) and override == st.secrets.get("TEAM_ADMIN_PASSWORD", "")
+        blocked = []
+        if period == "全天" and person != "全科" and kind not in ("國定假日",) and not approved:
+            full_now = df[(df.person != "全科") & (df.period == "全天") & (df.kind != "國定假日")]
+            for d in days:
+                others = set(full_now[(full_now.leave_date == d) & (full_now.person != person)].person)
+                if len(others) >= MAX_FULL_OUT:
+                    blocked.append((d, others))
+        if blocked:
+            lines = "\n".join(f"- {d:%m/%d}（{WEEKDAY[d.weekday()]}）已有 {'、'.join(sorted(o))} 全天不在" for d, o in blocked)
+            msgs.append(("error", f"🚫 這次沒有登記成功：同一天最多 {MAX_FULL_OUT} 位全天不在。\n\n{lines}\n\n"
+                                  "請改其他日期或改半天；如有特殊狀況請私阿堡。"))
+            days = []
+            dup = []
+            skipped_hol = []
+        if blocked:
+            pass
+        elif not days:
             msgs.append(("warning", "沒有可以登記的日期（可能都是週末，或已經登記過了）"))
         else:
             new_rows = [
@@ -237,6 +264,8 @@ with tab_add:
                 if n >= WARN_LIMIT:
                     who_out = "、".join(full[full.leave_date == d].person.unique())
                     msgs.append(("warning", f"⚠️ {d:%m/%d} 全天不在的已有 {n} 人（{who_out}），請留意人力安排"))
+        if skipped_hol:
+            msgs.append(("info", "以下是國定假日，這次略過：" + "、".join(f"{d:%m/%d}" for d in skipped_hol)))
         if dup:
             msgs.append(("info", "以下日期已經登記過，這次略過：" + "、".join(f"{d:%m/%d}" for d in dup)))
         st.session_state.flash = msgs
