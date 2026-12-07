@@ -7,10 +7,12 @@
     SUPABASE_URL  = "https://xxxx.supabase.co"
     SUPABASE_KEY  = "service_role 金鑰"
     TEAM_PASSWORD = "科內密碼"
+    TEAM_LEAVE_KEY = "跟龍蝦 Render 環境變數同一組"（選填，填了才會推 LINE 通知）
 """
 import calendar
 import datetime as dt
 import io
+import threading
 
 import pandas as pd
 import requests
@@ -108,6 +110,25 @@ def delete_ids(ids: list[int]):
     load_all.clear()
 
 
+def notify_lobster(action: str, rows: list[dict]):
+    """新增／刪除後通知龍蝦，由龍蝦推 LINE 給阿堡（失敗不影響登記）"""
+    key = st.secrets.get("TEAM_LEAVE_KEY", "")
+    if not key or not rows:
+        return
+    url = st.secrets.get("LOBSTER_URL", "https://eln-bot.onrender.com").rstrip("/") + "/team-leave/notify"
+    payload = {"key": key, "action": action, "rows": [
+        {k: (v.isoformat() if isinstance(v, dt.date) else v) for k, v in r.items()
+         if k in ("person", "leave_date", "period", "kind", "note")} for r in rows]}
+
+    def _send():
+        try:
+            requests.post(url, json=payload, timeout=20)
+        except Exception:
+            pass
+
+    threading.Thread(target=_send, daemon=True).start()
+
+
 def day_weight(period: str) -> float:
     return 1.0 if period == "全天" else 0.5 if period in ("上午", "下午") else 0.0
 
@@ -200,10 +221,12 @@ with tab_add:
         if not days:
             msgs.append(("warning", "沒有可以登記的日期（可能都是週末，或已經登記過了）"))
         else:
-            add_rows([
+            new_rows = [
                 {"person": person, "leave_date": d.isoformat(), "period": period, "kind": kind, "note": note.strip()}
                 for d in days
-            ])
+            ]
+            add_rows(new_rows)
+            notify_lobster("add", new_rows)
             msgs.append(("success", f"✅ 已登記 {person} {len(days)} 天：{days[0]:%m/%d}"
                          + (f" ～ {days[-1]:%m/%d}" if len(days) > 1 else "")))
             # 人力提醒：同一天全天不在的人數
@@ -254,7 +277,9 @@ with tab_mine:
         )
         to_del = edited[edited["刪除"]]["id"].tolist()
         if to_del and st.button(f"🗑️ 刪除勾選的 {len(to_del)} 筆", type="primary"):
+            removed = view[view["id"].isin(to_del)].to_dict("records")
             delete_ids(to_del)
+            notify_lobster("delete", removed)
             st.success("已刪除")
             st.rerun()
 
