@@ -78,7 +78,9 @@ if not check_password():
 # ============ 3. 資料庫存取（Supabase REST） ============
 URL = st.secrets["SUPABASE_URL"].rstrip("/") + "/rest/v1/team_leave"
 KEY = st.secrets["SUPABASE_KEY"]
-HEADERS = {"apikey": KEY, "Authorization": f"Bearer {KEY}", "Content-Type": "application/json"}
+HEADERS = {"apikey": KEY, "Content-Type": "application/json"}
+if KEY.startswith("eyJ"):  # 舊版 service_role 金鑰才需要 Authorization；新版 sb_secret_ 只用 apikey
+    HEADERS["Authorization"] = f"Bearer {KEY}"
 
 
 @st.cache_data(ttl=30)
