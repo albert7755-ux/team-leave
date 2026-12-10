@@ -13,6 +13,7 @@
 import calendar
 import datetime as dt
 import io
+from zoneinfo import ZoneInfo
 import threading
 
 import pandas as pd
@@ -147,7 +148,7 @@ def chip(row) -> str:
 
 
 df = load_all()
-today = dt.date.today()
+today = dt.datetime.now(ZoneInfo("Asia/Taipei")).date()  # 伺服器在國外（UTC），一律用台灣時間
 
 # ============ 4. 頁首：今天誰不在 ============
 st.title("📅 固收科動態表")
