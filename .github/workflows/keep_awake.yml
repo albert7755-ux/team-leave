@@ -1,0 +1,17 @@
+name: 預排休假表保持清醒
+on:
+  schedule:
+    # 台灣時間每天 06:20、12:20、18:20（UTC 22:20、04:20、10:20）
+    - cron: '20 22,4,10 * * *'
+  workflow_dispatch:
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python scripts/keep_awake.py
