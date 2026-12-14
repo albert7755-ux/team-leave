@@ -26,6 +26,7 @@ PERIODS = ["全天", "上午", "下午", "其他"]
 KINDS = ["休假", "外訓", "公出", "新人訓", "教育訓練", "客說會", "國定假日", "其他"]
 WARN_LIMIT = 3  # 同一天「全天不在」達幾人就跳提醒（特准超額時用）
 MAX_FULL_OUT = 2  # 同一天「全天不在」（休假、公出、外訓…任何全天事件）最多幾人
+CAP_EXEMPT = {"Jack"}  # 不列入每日人數上限計算的人（自己登記不受限，也不佔名額）
 
 KIND_COLOR = {  # 每種類型的顏色（淺色底＋深色字）
     "休假": ("#FDE8E8", "#B42318"),
@@ -207,7 +208,7 @@ with tab_add:
         period = b1.radio("時段", PERIODS, horizontal=True)
         kind = b2.selectbox("類型", KINDS)
         note = st.text_input("備註（選填）", placeholder="例如：世貿教室新人訓、南桃園分行教育訓練")
-        st.caption(f"📌 同一天最多 {MAX_FULL_OUT} 位全天不在（含全天休假、公出、外訓等），如有特殊狀況請私阿堡。")
+        st.caption(f"📌 同一天最多 {MAX_FULL_OUT} 位全天不在（含全天休假、公出、外訓等；Jack 不列入計算），如有特殊狀況請私阿堡。")
         override = ""
         if st.secrets.get("TEAM_ADMIN_PASSWORD", ""):
             override = st.text_input("阿堡特准碼（一般不用填）", type="password")
@@ -231,8 +232,8 @@ with tab_add:
         # 人數上限：一天最多 MAX_FULL_OUT 位全天不在（阿堡特准碼可放行）
         approved = bool(override) and override == st.secrets.get("TEAM_ADMIN_PASSWORD", "")
         blocked = []
-        if period == "全天" and person != "全科" and kind not in ("國定假日",) and not approved:
-            full_now = df[(df.person != "全科") & (df.period == "全天") & (df.kind != "國定假日")]
+        if period == "全天" and person != "全科" and person not in CAP_EXEMPT and kind not in ("國定假日",) and not approved:
+            full_now = df[(df.person != "全科") & (~df.person.isin(CAP_EXEMPT)) & (df.period == "全天") & (df.kind != "國定假日")]
             for d in days:
                 others = set(full_now[(full_now.leave_date == d) & (full_now.person != person)].person)
                 if len(others) >= MAX_FULL_OUT:
@@ -259,7 +260,7 @@ with tab_add:
                          + (f" ～ {days[-1]:%m/%d}" if len(days) > 1 else "")))
             # 人力提醒：同一天全天不在的人數
             new_df = load_all()
-            full = new_df[(new_df.person != "全科") & (new_df.period == "全天") & (new_df.kind != "國定假日")]
+            full = new_df[(new_df.person != "全科") & (~new_df.person.isin(CAP_EXEMPT)) & (new_df.period == "全天") & (new_df.kind != "國定假日")]
             for d in days:
                 n = full[full.leave_date == d].person.nunique()
                 if n >= WARN_LIMIT:
